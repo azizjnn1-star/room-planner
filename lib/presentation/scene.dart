@@ -56,10 +56,10 @@ Color _shade(int c, double k) => Color.lerp(Colors.black, Color(c), k.clamp(0.0,
 Path _poly(Camera cam, Size size, List<V> p) =>
     Path()..addPolygon([for (final v in p) cam.project(v, size)], true);
 
-List<Face> itemFaces(Item it, Camera cam, Size size, {double light = 1}) {
+List<Face> itemFaces(Item it, Camera cam, Size size, {double light = 1, double lift = 0}) {
   final c = cos(it.angle), s = sin(it.angle), eye = cam.position;
   V at(double x, double y, double z) =>
-      (it.x + (x * c + z * s) * it.scale, y * it.scale, it.z + (-x * s + z * c) * it.scale);
+      (it.x + (x * c + z * s) * it.scale, y * it.scale + lift, it.z + (-x * s + z * c) * it.scale);
   final boxes = [...catalog[it.type]!.boxes]..sort((a, b) {
       if (a.y + a.h <= b.y + .001) return -1;
       if (b.y + b.h <= a.y + .001) return 1;
@@ -67,33 +67,47 @@ List<Face> itemFaces(Item it, Camera cam, Size size, {double light = 1}) {
     });
   final faces = <Face>[];
   for (final b in boxes) {
-    final base = [
-      if (b.sides == 4)
-        for (final (x, z) in [(-1, -1), (1, -1), (1, 1), (-1, 1)]) (x * b.w / 2, z * b.d / 2)
+    final round = b.sides == 0;
+    final hw = b.w / 2, hd = b.d / 2, r = min(.09, min(hw, hd) * .7);
+    final base = <(double, double)>[
+      if (round)
+        for (final (cx, cz, start) in [(-1, -1, 2), (1, -1, 3), (1, 1, 0), (-1, 1, 1)])
+          for (var i = 0; i < 4; i++)
+            (cx * (hw - r) + r * cos((start + i / 3) * pi / 2), cz * (hd - r) + r * sin((start + i / 3) * pi / 2))
+      else if (b.sides == 4)
+        for (final (x, z) in [(-1, -1), (1, -1), (1, 1), (-1, 1)]) (x * hw, z * hd)
       else
-        for (var i = 0; i < b.sides; i++)
-          (cos(i * 2 * pi / b.sides) * b.w / 2, sin(i * 2 * pi / b.sides) * b.d / 2)
+        for (var i = 0; i < b.sides; i++) (cos(i * 2 * pi / b.sides) * hw, sin(i * 2 * pi / b.sides) * hd)
     ];
+    final bevel = round ? min(.045, b.h / 3) : 0.0;
     V low((double, double) p) => at(b.x + p.$1, b.y, b.z + p.$2);
-    V high((double, double) p) => at(b.x + p.$1 * b.top, b.y + b.h, b.z + p.$2 * b.top);
+    V high((double, double) p) => at(b.x + p.$1 * b.top, b.y + b.h - bevel, b.z + p.$2 * b.top);
+    V cap((double, double) p) => at(b.x + p.$1 * b.top * (hw - bevel) / hw, b.y + b.h,
+        b.z + p.$2 * b.top * (hd - bevel) / hd);
     void add(List<V> q, double k) => faces.add(Face(_poly(cam, size, q), _shade(b.color, k * light), id: it.id));
+    final edges = <List<V>>[];
     for (var i = 0; i < base.length; i++) {
       final p = base[i], q = base[(i + 1) % base.length];
-      var mx = p.$1 + q.$1, mz = p.$2 + q.$2;
-      final len = sqrt(mx * mx + mz * mz);
+      var mx = q.$2 - p.$2, mz = p.$1 - q.$1;
+      final len = max(.0001, sqrt(mx * mx + mz * mz));
       mx /= len;
       mz /= len;
       final nx = mx * c + mz * s, nz = -mx * s + mz * c, o = low(p);
       if ((eye.$1 - o.$1) * nx + (eye.$3 - o.$3) * nz > 0) {
-        add([low(p), low(q), high(q), high(p)], .86 - .1 * nx + .06 * nz);
+        final k = .86 - .1 * nx + .06 * nz;
+        add([low(p), low(q), high(q), high(p)], k);
+        if (round) edges.add([high(p), high(q), cap(q), cap(p)]);
       }
     }
-    add([for (final p in base) high(p)], 1);
+    for (final e in edges) {
+      add(e, .95);
+    }
+    add([for (final p in base) round ? cap(p) : high(p)], 1);
   }
   return faces;
 }
 
-List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, String? selected}) {
+List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, String? selected, String? dropId, double lift = 0}) {
   final w = room.width / 2, d = room.depth / 2, eye = cam.position;
   final light = night ? .6 : 1.0;
   const h = 2.5, t = .12;
@@ -161,7 +175,7 @@ List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, Str
     if (it.id == selected) {
       faces.add(Face(_poly(cam, size, foot(.1, 0)), const Color(0x332F3BE0), ring: true));
     }
-    faces.addAll(itemFaces(it, cam, size, light: it.type == 'lamp' ? 1 : light));
+    faces.addAll(itemFaces(it, cam, size, light: it.type == 'lamp' ? 1 : light, lift: it.id == dropId ? lift : 0));
   }
   return faces;
 }
