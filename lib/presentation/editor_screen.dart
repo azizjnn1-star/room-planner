@@ -92,7 +92,7 @@ class _EditorState extends ConsumerState<EditorScreen> {
                   ])
                 : Column(children: [
                     Expanded(child: scene),
-                    const SizedBox(height: 240, child: CatalogPanel(wide: false)),
+                    const CatalogPanel(wide: false),
                   ])),
           ]),
         ),
