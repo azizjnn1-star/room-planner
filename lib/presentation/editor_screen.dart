@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/editor.dart';
+import 'assistant_sheet.dart';
 import 'panels.dart';
 import 'room_view.dart';
 import 'scene.dart';
@@ -41,6 +42,11 @@ class _EditorState extends ConsumerState<EditorScreen> {
       Padding(padding: const EdgeInsets.all(10), child: Row(children: [
         Expanded(child: Text(s.item == null ? 'Потяните для поворота' : 'Перетащите предмет',
             style: const TextStyle(color: Colors.black45))),
+        IconButton.filled(
+            tooltip: 'ИИ-помощник',
+            style: IconButton.styleFrom(backgroundColor: blue),
+            onPressed: () => showAssistant(context),
+            icon: const Icon(Icons.auto_awesome)),
         round(night ? Icons.light_mode_outlined : Icons.dark_mode_outlined, () => night = !night),
         round(Icons.remove, () => cam.dist = (cam.dist * 1.15).clamp(11.0, 32.0)),
         round(Icons.add, () => cam.dist = (cam.dist / 1.15).clamp(11.0, 32.0)),
