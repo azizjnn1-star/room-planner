@@ -1,5 +1,6 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/editor.dart';
 import '../domain/models.dart';
@@ -20,6 +21,20 @@ class _RoomViewState extends ConsumerState<RoomView> with TickerProviderStateMix
   late final AnimationController intro = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 1100));
   String? dropId;
+  late final AnimationController glide = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 500))
+    ..addListener(slide);
+  Item? from;
+  Offset push = Offset.zero, last = Offset.zero;
+  bool blocked = false;
+
+  void slide() {
+    final item = ref.read(editorProvider).item;
+    if (item == null || item.id != from?.id) return glide.stop();
+    final k = Curves.easeOutCubic.transform(glide.value);
+    ref.read(editorProvider.notifier)
+        .move(item.copyWith(x: from!.x + push.dx * k, z: from!.z + push.dy * k));
+  }
 
   @override
   void initState() {
@@ -27,11 +42,13 @@ class _RoomViewState extends ConsumerState<RoomView> with TickerProviderStateMix
     intro.addListener(() => setState(
         () => cam.yaw = .15 + .6 * Curves.easeOutCubic.transform(intro.value)));
     intro.forward();
+    glide.stop(); // создаёт контроллер до dispose()
   }
 
   @override
   void dispose() {
     drop.dispose();
+    glide.dispose();
     intro.dispose();
     super.dispose();
   }
@@ -72,6 +89,7 @@ class _RoomViewState extends ConsumerState<RoomView> with TickerProviderStateMix
           child: GestureDetector(
             onTapUp: (t) => editor.select(hit(t.localPosition)),
             onScaleStart: (g) {
+              glide.stop();
               intro.stop();
               startDist = cam.dist;
               drag = null;
@@ -86,7 +104,13 @@ class _RoomViewState extends ConsumerState<RoomView> with TickerProviderStateMix
               if (drag != null && grab != null) {
                 final p = cam.floorPoint(g.localFocalPoint, size);
                 if (p != null) {
-                  editor.move(drag!.copyWith(x: drag!.x + p.dx - grab!.dx, z: drag!.z + p.dy - grab!.dy));
+                  last = g.localFocalPoint;
+                  final ok = editor.move(
+                      drag!.copyWith(x: drag!.x + p.dx - grab!.dx, z: drag!.z + p.dy - grab!.dy));
+                  if (ok == blocked) {
+                    setState(() => blocked = !ok);
+                    if (!ok) HapticFeedback.lightImpact();
+                  }
                 }
                 return;
               }
@@ -96,10 +120,22 @@ class _RoomViewState extends ConsumerState<RoomView> with TickerProviderStateMix
                 cam.dist = (startDist / g.scale).clamp(11.0, 32.0);
               });
             },
+            onScaleEnd: (g) {
+              if (drag == null) return;
+              final a = cam.floorPoint(last, size);
+              final b = cam.floorPoint(last + g.velocity.pixelsPerSecond * .1, size);
+              drag = null;
+              setState(() => blocked = false);
+              if (a == null || b == null) return;
+              push = b - a;
+              if (push.distance > 1.2) push = push / push.distance * 1.2;
+              from = ref.read(editorProvider).item;
+              if (push.distance > .1) glide.forward(from: 0);
+            },
             child: ClipRect(
               child: CustomPaint(
                 size: size,
-                painter: ScenePainter(buildScene(state.room, cam, size, night: widget.night, selected: state.selected,
+                painter: ScenePainter(buildScene(state.room, cam, size, night: widget.night, selected: state.selected, blocked: blocked,
                     dropId: dropId, lift: 1.4 * (1 - Curves.bounceOut.transform(drop.value)))),
               ),
             ),

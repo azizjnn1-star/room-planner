@@ -107,7 +107,7 @@ List<Face> itemFaces(Item it, Camera cam, Size size, {double light = 1, double l
   return faces;
 }
 
-List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, String? selected, String? dropId, double lift = 0}) {
+List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, String? selected, bool blocked = false, String? dropId, double lift = 0}) {
   final w = room.width / 2, d = room.depth / 2, eye = cam.position;
   final light = night ? .6 : 1.0;
   const h = 2.5, t = .12;
@@ -173,7 +173,7 @@ List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, Str
         ];
     if (it.type != 'rug') quad(foot(0, .14), const Color(0x38000000), blur: true);
     if (it.id == selected) {
-      faces.add(Face(_poly(cam, size, foot(.1, 0)), const Color(0x332F3BE0), ring: true));
+      faces.add(Face(_poly(cam, size, foot(.1, 0)), Color(blocked ? 0x44E53935 : 0x332F3BE0), ring: true));
     }
     faces.addAll(itemFaces(it, cam, size, light: it.type == 'lamp' ? 1 : light, lift: it.id == dropId ? lift : 0));
   }
@@ -193,7 +193,7 @@ class ScenePainter extends CustomPainter {
         canvas.drawPath(f.path, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
-          ..color = const Color(0xFF2F3BE0));
+          ..color = f.color.withAlpha(255));
       }
     }
   }

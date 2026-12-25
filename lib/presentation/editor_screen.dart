@@ -38,7 +38,12 @@ class _EditorState extends ConsumerState<EditorScreen> {
             style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black87),
             onPressed: () => setState(onTap), icon: Icon(icon)));
     final scene = Column(children: [
-      Expanded(child: RoomView(cam: cam, night: night)),
+      Expanded(child: Stack(children: [
+        Positioned.fill(child: RoomView(cam: cam, night: night)),
+        Positioned(left: 14, top: 4, child: Chip(
+            avatar: const Icon(Icons.straighten, size: 16),
+            label: Text('${s.room.width.toInt()} × ${s.room.depth.toInt()} м · предметов: ${s.room.items.length}'))),
+      ])),
       Padding(padding: const EdgeInsets.all(10), child: Row(children: [
         Expanded(child: Text(s.item == null ? 'Потяните для поворота' : 'Перетащите предмет',
             style: const TextStyle(color: Colors.black45))),
@@ -88,8 +93,14 @@ class _EditorState extends ConsumerState<EditorScreen> {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          backgroundColor: night ? const Color(0xFFC9CAD6) : const Color(0xFFF4F2EF),
-          body: Column(children: [
+          body: AnimatedContainer(
+            duration: const Duration(milliseconds: 500),
+            decoration: BoxDecoration(gradient: LinearGradient(
+                begin: Alignment.topCenter, end: Alignment.bottomCenter,
+                colors: night
+                    ? const [Color(0xFF9EA3C4), Color(0xFFD3D2DC)]
+                    : const [Color(0xFFE9EEFB), Color(0xFFF6F2EC)])),
+            child: Column(children: [
             top,
             Expanded(child: wide
                 ? Row(children: [
@@ -100,7 +111,7 @@ class _EditorState extends ConsumerState<EditorScreen> {
                     Expanded(child: scene),
                     const CatalogPanel(wide: false),
                   ])),
-          ]),
+          ])),
         ),
       ),
     );

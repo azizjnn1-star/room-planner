@@ -15,6 +15,12 @@ Future<void> main() async {
       theme: ThemeData(
         colorSchemeSeed: const Color(0xFF2563EB),
         scaffoldBackgroundColor: const Color(0xFFF4F2EF),
+        chipTheme: const ChipThemeData(shape: StadiumBorder(), side: BorderSide.none,
+            backgroundColor: Colors.white, selectedColor: Color(0xFFDFE1FC)),
+        filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)))),
+        inputDecorationTheme: InputDecorationTheme(filled: true, border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(18), borderSide: BorderSide.none)),
       ),
       home: const SplashScreen(),
     ),

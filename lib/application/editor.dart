@@ -41,31 +41,79 @@ class Editor extends Notifier<EditorState> {
     return i.copyWith(x: i.x.clamp(-mx, mx), z: i.z.clamp(-mz, mz));
   }
 
-  void add(String type, [double x = 0, double z = 0]) {
-    final item = _clamp(Item('${DateTime.now().microsecondsSinceEpoch}', type, x, z));
+  /// Пересечение повёрнутых прямоугольников (теорема о разделяющей оси).
+  bool _overlap(Item a, Item b) {
+    (double, double) u(Item i) => (cos(i.angle), -sin(i.angle));
+    (double, double) v(Item i) => (sin(i.angle), cos(i.angle));
+    double dot((double, double) p, (double, double) q) => p.$1 * q.$1 + p.$2 * q.$2;
+    double reach(Item i, (double, double) axis) =>
+        (catalog[i.type]!.w * dot(u(i), axis).abs() + catalog[i.type]!.d * dot(v(i), axis).abs()) * i.scale / 2;
+    return [u(a), v(a), u(b), v(b)].every((axis) =>
+        dot((a.x - b.x, a.z - b.z), axis).abs() < reach(a, axis) + reach(b, axis) - .01);
+  }
+
+  // ковёр лежит на полу и никому не мешает
+  Set<String> _blockers(Item n) => {
+        for (final o in state.room.items)
+          if (o.id != n.id && o.type != 'rug' && n.type != 'rug' && _overlap(n, o)) o.id
+      };
+
+  Item? _nearest(Item n) {
+    for (var r = 0.0; r < 6; r += .1) {
+      for (var k = 0; k < 16; k++) {
+        final m = _clamp(n.copyWith(x: n.x + r * cos(k * pi / 8), z: n.z + r * sin(k * pi / 8)));
+        if (_blockers(m).isEmpty) return m;
+      }
+    }
+    return null;
+  }
+
+  String _newId() => '${DateTime.now().microsecondsSinceEpoch}';
+
+  void _insert(Item wanted) {
+    final item = _nearest(wanted) ?? _clamp(wanted);
     _commit(state.room.copyWith(items: [...state.room.items, item]), item.id);
   }
+
+  void add(String type, [double x = 0, double z = 0]) => _insert(Item(_newId(), type, x, z));
 
   Room _replace(Item n) => state.room.copyWith(
       items: [for (final i in state.room.items) i.id == n.id ? _clamp(n) : i]);
 
-  // Без записи в историю: checkpoint() вызывается один раз перед перетаскиванием.
-  void move(Item n) => _set(_replace(n), state.selected, state.past, state.future);
+  /// Без записи в историю. Возвращает false, если предмет во что-то упёрся.
+  bool move(Item n) {
+    final old = state.room.items.where((i) => i.id == n.id).firstOrNull;
+    if (old == null) return false;
+    final already = _blockers(old);
+    final target = _clamp(n);
+    // если прямо нельзя, скользим вдоль препятствия
+    for (final m in [target, _clamp(old.copyWith(x: n.x)), _clamp(old.copyWith(z: n.z))]) {
+      if (_blockers(m).difference(already).isEmpty) {
+        _set(_replace(m), state.selected, state.past, state.future);
+        return identical(m, target);
+      }
+    }
+    return false;
+  }
+
+  void _change(Item n) {
+    final m = _nearest(n);
+    if (m != null) _commit(_replace(m));
+  }
 
   void rotate() {
     final i = state.item;
-    if (i != null) _commit(_replace(i.copyWith(angle: i.angle + pi / 4)));
+    if (i != null) _change(i.copyWith(angle: i.angle + pi / 4));
   }
 
   void resize(double factor) {
     final i = state.item;
-    if (i != null) _commit(_replace(i.copyWith(scale: (i.scale * factor).clamp(.5, 1.6))));
+    if (i != null) _change(i.copyWith(scale: (i.scale * factor).clamp(.5, 1.6)));
   }
 
   void duplicate() {
     final i = state.item;
-    if (i != null) add(i.type, i.x + .3, i.z + .3);
-    if (i != null) move(state.item!.copyWith(angle: i.angle, scale: i.scale));
+    if (i != null) _insert(i.copyWith(id: _newId(), x: i.x + .3, z: i.z + .3));
   }
 
   void remove() {
