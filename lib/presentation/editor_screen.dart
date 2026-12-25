@@ -4,9 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../application/editor.dart';
 import 'panels.dart';
 import 'room_view.dart';
+import 'scene.dart';
 
-class EditorScreen extends ConsumerWidget {
+class EditorScreen extends ConsumerStatefulWidget {
   const EditorScreen({super.key});
+  @override
+  ConsumerState<EditorScreen> createState() => _EditorState();
+}
+
+class _EditorState extends ConsumerState<EditorScreen> {
+  final cam = Camera();
+  bool night = false;
 
   Future<void> _rename(BuildContext context, WidgetRef ref) async {
     var name = ref.read(editorProvider).room.name;
@@ -19,15 +27,48 @@ class EditorScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final s = ref.watch(editorProvider);
     final e = ref.read(editorProvider.notifier);
     final wide = MediaQuery.sizeOf(context).width > 800;
-    final scene = Stack(children: [
-      const Positioned.fill(child: RoomView()),
-      if (s.item != null)
-        const Positioned(left: 8, right: 8, bottom: 12, child: Center(child: SelectionBar())),
+    Widget round(IconData icon, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.only(left: 6),
+        child: IconButton.filled(
+            style: IconButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black87),
+            onPressed: () => setState(onTap), icon: Icon(icon)));
+    final scene = Column(children: [
+      Expanded(child: RoomView(cam: cam, night: night)),
+      Padding(padding: const EdgeInsets.all(10), child: Row(children: [
+        Expanded(child: Text(s.item == null ? 'Потяните для поворота' : 'Перетащите предмет',
+            style: const TextStyle(color: Colors.black45))),
+        round(night ? Icons.light_mode_outlined : Icons.dark_mode_outlined, () => night = !night),
+        round(Icons.remove, () => cam.dist = (cam.dist * 1.15).clamp(11.0, 32.0)),
+        round(Icons.add, () => cam.dist = (cam.dist / 1.15).clamp(11.0, 32.0)),
+        round(Icons.center_focus_strong, cam.reset),
+      ])),
     ]);
+    final top = SafeArea(bottom: false, child: Padding(
+      padding: const EdgeInsets.all(8),
+      child: Row(children: [
+        IconButton(onPressed: () => Navigator.pop(context), icon: const Icon(Icons.arrow_back)),
+        Expanded(child: InkWell(
+          onTap: () => _rename(context, ref),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${s.room.name} ✎', overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+            Text(s.saved ? 'Сохранено' : 'Сохранение…',
+                style: const TextStyle(fontSize: 12, color: Colors.black45)),
+          ]),
+        )),
+        IconButton(onPressed: s.past.isEmpty ? null : e.undo, icon: const Icon(Icons.undo)),
+        IconButton(onPressed: s.future.isEmpty ? null : e.redo, icon: const Icon(Icons.redo)),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(backgroundColor: blue),
+          onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Вход пока не подключён'))),
+          icon: const Icon(Icons.login), label: const Text('Войти')),
+      ]),
+    ));
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.delete): e.remove,
@@ -41,38 +82,19 @@ class EditorScreen extends ConsumerWidget {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            title: InkWell(
-              onTap: () => _rename(context, ref),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(s.room.name, style: const TextStyle(fontSize: 18)),
-                Text(s.saved ? 'Сохранено' : 'Сохранение…',
-                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              ]),
-            ),
-            actions: [
-              IconButton(tooltip: 'Отменить', onPressed: s.past.isEmpty ? null : e.undo, icon: const Icon(Icons.undo)),
-              IconButton(tooltip: 'Повторить', onPressed: s.future.isEmpty ? null : e.redo, icon: const Icon(Icons.redo)),
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: FilledButton(
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Вход пока не подключён'))),
-                  child: const Text('Войти'),
-                ),
-              ),
-            ],
-          ),
-          body: wide
-              ? Row(children: [
-                  Expanded(child: scene),
-                  const SizedBox(width: 340, child: CatalogPanel(wide: true)),
-                ])
-              : Column(children: [
-                  Expanded(child: scene),
-                  const SizedBox(height: 230, child: CatalogPanel(wide: false)),
-                ]),
+          backgroundColor: night ? const Color(0xFFC9CAD6) : const Color(0xFFF4F2EF),
+          body: Column(children: [
+            top,
+            Expanded(child: wide
+                ? Row(children: [
+                    Expanded(child: scene),
+                    const SizedBox(width: 370, child: CatalogPanel(wide: true)),
+                  ])
+                : Column(children: [
+                    Expanded(child: scene),
+                    const SizedBox(height: 240, child: CatalogPanel(wide: false)),
+                  ])),
+          ]),
         ),
       ),
     );

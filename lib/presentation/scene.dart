@@ -5,17 +5,21 @@ import '../domain/models.dart';
 typedef V = (double, double, double);
 
 class Camera {
-  double yaw = .6, pitch = .65, dist = 9;
+  Camera({this.ty = .8, this.dist = 18});
+  final double ty;
+  double yaw = .75, pitch = .6, dist;
+
+  void reset() { yaw = .75; pitch = .6; dist = 18; }
 
   V _view(V p) {
     final (x, py, z) = p;
-    final y = py - .6;
+    final y = py - ty;
     final x1 = x * cos(yaw) - z * sin(yaw), z1 = x * sin(yaw) + z * cos(yaw);
     return (x1, y * cos(pitch) - z1 * sin(pitch), y * sin(pitch) + z1 * cos(pitch));
   }
 
   double depth(V p) => dist - _view(p).$3;
-  double _f(Size s) => min(s.width, s.height * 1.3) * 1.25;
+  double _f(Size s) => min(s.width, s.height * 1.3) * 2.6;
 
   Offset project(V p, Size s) {
     final v = _view(p), k = _f(s) / max(.1, depth(p));
@@ -25,7 +29,7 @@ class Camera {
   V _world(V v) {
     final (x, y, z) = v;
     final y1 = y * cos(pitch) + z * sin(pitch), z1 = -y * sin(pitch) + z * cos(pitch);
-    return (x * cos(yaw) + z1 * sin(yaw), y1 + .6, -x * sin(yaw) + z1 * cos(yaw));
+    return (x * cos(yaw) + z1 * sin(yaw), y1 + ty, -x * sin(yaw) + z1 * cos(yaw));
   }
 
   V get position => _world((0, 0, dist));
@@ -41,44 +45,104 @@ class Camera {
 }
 
 class Face {
-  Face(this.path, this.color, [this.id]);
+  Face(this.path, this.color, {this.id, this.blur = false, this.ring = false});
   final Path path;
   final Color color;
   final String? id;
+  final bool blur, ring;
 }
 
-Color _shade(int c, double k) => Color.lerp(Colors.black, Color(c), k)!;
+Color _shade(int c, double k) => Color.lerp(Colors.black, Color(c), k.clamp(0.0, 1.0))!;
+Path _poly(Camera cam, Size size, List<V> p) =>
+    Path()..addPolygon([for (final v in p) cam.project(v, size)], true);
 
-/// Грани в порядке отрисовки; этот же список служит для выбора кликом.
-List<Face> buildScene(Room room, Camera cam, Size size) {
-  Path poly(List<V> p) => Path()..addPolygon([for (final v in p) cam.project(v, size)], true);
-  final w = room.width / 2, d = room.depth / 2, eye = cam.position;
-  const h = 2.6;
+List<Face> itemFaces(Item it, Camera cam, Size size, {double light = 1}) {
+  final c = cos(it.angle), s = sin(it.angle), eye = cam.position;
+  V at(double x, double y, double z) =>
+      (it.x + (x * c + z * s) * it.scale, y * it.scale, it.z + (-x * s + z * c) * it.scale);
+  final boxes = [...catalog[it.type]!.boxes]..sort((a, b) {
+      if (a.y + a.h <= b.y + .001) return -1;
+      if (b.y + b.h <= a.y + .001) return 1;
+      return cam.depth(at(b.x, b.y, b.z)).compareTo(cam.depth(at(a.x, a.y, a.z)));
+    });
   final faces = <Face>[];
-  // пол из досок
+  for (final b in boxes) {
+    final base = [
+      if (b.sides == 4)
+        for (final (x, z) in [(-1, -1), (1, -1), (1, 1), (-1, 1)]) (x * b.w / 2, z * b.d / 2)
+      else
+        for (var i = 0; i < b.sides; i++)
+          (cos(i * 2 * pi / b.sides) * b.w / 2, sin(i * 2 * pi / b.sides) * b.d / 2)
+    ];
+    V low((double, double) p) => at(b.x + p.$1, b.y, b.z + p.$2);
+    V high((double, double) p) => at(b.x + p.$1 * b.top, b.y + b.h, b.z + p.$2 * b.top);
+    void add(List<V> q, double k) => faces.add(Face(_poly(cam, size, q), _shade(b.color, k * light), id: it.id));
+    for (var i = 0; i < base.length; i++) {
+      final p = base[i], q = base[(i + 1) % base.length];
+      var mx = p.$1 + q.$1, mz = p.$2 + q.$2;
+      final len = sqrt(mx * mx + mz * mz);
+      mx /= len;
+      mz /= len;
+      final nx = mx * c + mz * s, nz = -mx * s + mz * c, o = low(p);
+      if ((eye.$1 - o.$1) * nx + (eye.$3 - o.$3) * nz > 0) {
+        add([low(p), low(q), high(q), high(p)], .86 - .1 * nx + .06 * nz);
+      }
+    }
+    add([for (final p in base) high(p)], 1);
+  }
+  return faces;
+}
+
+List<Face> buildScene(Room room, Camera cam, Size size, {bool night = false, String? selected}) {
+  final w = room.width / 2, d = room.depth / 2, eye = cam.position;
+  final light = night ? .6 : 1.0;
+  const h = 2.5, t = .12;
+  final faces = <Face>[];
+  void quad(List<V> p, Color c, {bool blur = false}) =>
+      faces.add(Face(_poly(cam, size, p), c, blur: blur));
+  void flat(double x0, double x1, double z0, double z1, Color c, {double y = 0, bool blur = false}) =>
+      quad([(x0, y, z0), (x1, y, z0), (x1, y, z1), (x0, y, z1)], c, blur: blur);
+
+  flat(-w + .2, w + .3, -d + .2, d + .3, const Color(0x28000000), y: -.25, blur: true);
+  // торцы плиты пола
+  quad([(-w, 0, d), (w, 0, d), (w, -.16, d), (-w, -.16, d)], _shade(0xFFE2D6C6, light));
+  quad([(w, 0, -d), (w, 0, d), (w, -.16, d), (w, -.16, -d)], _shade(0xFFCFC2B0, light));
   final n = (room.width / .25).ceil();
   for (var i = 0; i < n; i++) {
     final a = -w + i * room.width / n, b = a + room.width / n;
     final joint = -d + room.depth * ((i * 7 % 10) + 1) / 12;
-    for (final (z0, z1, k) in [(-d, joint, .92 + i % 3 * .03), (joint, d, 1 - i % 4 * .025)]) {
-      faces.add(Face(poly([(a, 0, z0), (b, 0, z0), (b, 0, z1), (a, 0, z1)]), _shade(room.floor, k)));
-    }
+    flat(a, b, -d, joint, _shade(room.floor, (.93 + i % 3 * .03) * light));
+    flat(a, b, joint, d, _shade(room.floor, (1 - i % 4 * .02) * light));
   }
-  // только дальние от камеры стены; потолок сверху не виден
-  void wall(V a, V b, double k) => faces.add(
-      Face(poly([a, b, (b.$1, h, b.$3), (a.$1, h, a.$3)]), _shade(room.wall, k)));
-  if (eye.$1 > -w) wall((-w, 0, -d), (-w, 0, d), .93);
-  if (eye.$1 < w) wall((w, 0, -d), (w, 0, d), .93);
-  if (eye.$3 < d) wall((-w, 0, d), (w, 0, d), .98);
-  if (eye.$3 > -d) {
-    wall((-w, 0, -d), (w, 0, -d), 1);
-    void window(double x0, double x1, double y0, double y1, Color c) => faces.add(
-        Face(poly([(x0, y0, -d), (x1, y0, -d), (x1, y1, -d), (x0, y1, -d)]), c));
-    window(-.9, .9, .85, 2.15, Colors.white);
-    window(-.83, -.03, .92, 2.08, const Color(0xFFBFE3FF));
-    window(.03, .83, .92, 2.08, const Color(0xFFBFE3FF));
-    faces.add(Face(poly([(-.8, 0, -d + .3), (.8, 0, -d + .3), (1.4, 0, -d + 1.9), (-.2, 0, -d + 1.9)]),
-        const Color(0x40FFF3C4)));
+  final left = eye.$1 > -w, back = eye.$3 > -d;
+  void wall(V a, V b, V out, double k) {
+    V up(V p) => (p.$1, h, p.$3);
+    V o(V p) => (p.$1 + out.$1, h, p.$3 + out.$3);
+    quad([a, b, up(b), up(a)], _shade(room.wall, k * light));
+    quad([up(a), up(b), o(b), o(a)], _shade(room.wall, .8 * light));
+  }
+  if (back) wall((-w, 0, -d), (w, 0, -d), (0, 0, -t), .97);
+  if (eye.$1 < w) wall((w, 0, -d), (w, 0, d), (t, 0, 0), .9);
+  if (eye.$3 < d) wall((-w, 0, d), (w, 0, d), (0, 0, t), .93);
+  if (left) {
+    wall((-w, 0, -d), (-w, 0, d), (-t, 0, 0), .9);
+    void pane(double z0, double z1, double y0, double y1, Color c) =>
+        quad([(-w, y0, z0), (-w, y0, z1), (-w, y1, z1), (-w, y1, z0)], c);
+    pane(-1.2, 1.2, .5, 2.2, _shade(0xFFFFFFFF, light));
+    for (var i = 0; i < 3; i++) {
+      final z = -1.14 + i * .78;
+      final glass = Color(night ? 0xFF26345C : 0xFFF2FAFF);
+      pane(z, z + .72, .56, 1.66, glass);
+      pane(z, z + .72, 1.72, 2.14, glass);
+      if (!night) {
+        // солнечные пятна от каждой створки
+        for (final (x0, x1) in [(.25, 1.35), (1.45, 1.9)]) {
+          quad([(-w + x0, 0, z + x0 * .35), (-w + x0, 0, z + .66 + x0 * .35),
+              (-w + x1, 0, z + .66 + x1 * .35), (-w + x1, 0, z + x1 * .35)],
+              const Color(0x45FFF6D8), blur: true);
+        }
+      }
+    }
   }
 
   final items = [...room.items]..sort((a, b) {
@@ -86,52 +150,36 @@ List<Face> buildScene(Room room, Camera cam, Size size) {
       return cam.depth((b.x, .4, b.z)).compareTo(cam.depth((a.x, .4, a.z)));
     });
   for (final it in items) {
-    final c = cos(it.angle), s = sin(it.angle);
-    V at(double x, double y, double z) =>
-        (it.x + (x * c + z * s) * it.scale, y * it.scale, it.z + (-x * s + z * c) * it.scale);
     final p = catalog[it.type]!;
-    if (it.type != 'rug') {
-      V sh(double x, double z) { final q = at(x, 0, z); return (q.$1 + .12, 0, q.$3 + .12); }
-      faces.add(Face(poly([sh(-p.w / 2, -p.d / 2), sh(p.w / 2, -p.d / 2), sh(p.w / 2, p.d / 2), sh(-p.w / 2, p.d / 2)]),
-          const Color(0x30000000)));
+    final c = cos(it.angle), s = sin(it.angle);
+    List<V> foot(double grow, double dx) => [
+          for (final (i, j) in [(-1, -1), (1, -1), (1, 1), (-1, 1)])
+            (it.x + dx + (i * c * (p.w / 2 + grow) + j * s * (p.d / 2 + grow)) * it.scale, 0.0,
+             it.z + dx + (-i * s * (p.w / 2 + grow) + j * c * (p.d / 2 + grow)) * it.scale)
+        ];
+    if (it.type != 'rug') quad(foot(0, .14), const Color(0x38000000), blur: true);
+    if (it.id == selected) {
+      faces.add(Face(_poly(cam, size, foot(.1, 0)), const Color(0x332F3BE0), ring: true));
     }
-    // нижние блоки раньше верхних, затем дальние раньше ближних
-    final boxes = [...p.boxes]..sort((a, b) {
-        if (a.y + a.h <= b.y) return -1;
-        if (b.y + b.h <= a.y) return 1;
-        return cam.depth(at(b.x, b.y, b.z)).compareTo(cam.depth(at(a.x, a.y, a.z)));
-      });
-    for (final b in boxes) {
-      final x0 = b.x - b.w / 2, x1 = b.x + b.w / 2, z0 = b.z - b.d / 2, z1 = b.z + b.d / 2;
-      final y0 = b.y, y1 = b.y + b.h;
-      void face(List<V> q, V normal, double k) {
-        final o = q.first;
-        final dot = (eye.$1 - o.$1) * normal.$1 + (eye.$2 - o.$2) * normal.$2 + (eye.$3 - o.$3) * normal.$3;
-        if (dot > 0) faces.add(Face(poly(q), _shade(b.color, k), it.id));
-      }
-      face([at(x0, y1, z0), at(x1, y1, z0), at(x1, y1, z1), at(x0, y1, z1)], (0, 1, 0), 1);
-      face([at(x0, y0, z1), at(x1, y0, z1), at(x1, y1, z1), at(x0, y1, z1)], (s, 0, c), .88);
-      face([at(x0, y0, z0), at(x1, y0, z0), at(x1, y1, z0), at(x0, y1, z0)], (-s, 0, -c), .72);
-      face([at(x1, y0, z0), at(x1, y0, z1), at(x1, y1, z1), at(x1, y1, z0)], (c, 0, -s), .8);
-      face([at(x0, y0, z0), at(x0, y0, z1), at(x0, y1, z1), at(x0, y1, z0)], (-c, 0, s), .78);
-    }
+    faces.addAll(itemFaces(it, cam, size, light: it.type == 'lamp' ? 1 : light));
   }
   return faces;
 }
 
 class ScenePainter extends CustomPainter {
-  ScenePainter(this.faces, this.selected);
+  ScenePainter(this.faces);
   final List<Face> faces;
-  final String? selected;
   @override
   void paint(Canvas canvas, Size size) {
     for (final f in faces) {
-      canvas.drawPath(f.path, Paint()..color = f.color);
-      if (f.id != null && f.id == selected) {
+      canvas.drawPath(f.path, Paint()
+        ..color = f.color
+        ..maskFilter = f.blur ? const MaskFilter.blur(BlurStyle.normal, 4) : null);
+      if (f.ring) {
         canvas.drawPath(f.path, Paint()
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2
-          ..color = const Color(0xFF2563EB));
+          ..color = const Color(0xFF2F3BE0));
       }
     }
   }

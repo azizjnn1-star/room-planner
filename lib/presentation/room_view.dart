@@ -6,16 +6,18 @@ import '../domain/models.dart';
 import 'scene.dart';
 
 class RoomView extends ConsumerStatefulWidget {
-  const RoomView({super.key});
+  const RoomView({super.key, required this.cam, required this.night});
+  final Camera cam;
+  final bool night;
   @override
   ConsumerState<RoomView> createState() => _RoomViewState();
 }
 
 class _RoomViewState extends ConsumerState<RoomView> {
-  final cam = Camera();
+  Camera get cam => widget.cam;
   Item? drag;
   Offset? grab;
-  double startDist = 9;
+  double startDist = 18;
 
   @override
   Widget build(BuildContext context) {
@@ -23,7 +25,7 @@ class _RoomViewState extends ConsumerState<RoomView> {
     final editor = ref.read(editorProvider.notifier);
     return LayoutBuilder(builder: (context, box) {
       final size = box.biggest;
-      String? hit(Offset p) => buildScene(ref.read(editorProvider).room, cam, size)
+      String? hit(Offset p) => buildScene(ref.read(editorProvider).room, cam, size, night: widget.night)
           .reversed.where((f) => f.id != null && f.path.contains(p)).firstOrNull?.id;
       return DragTarget<String>(
         onAcceptWithDetails: (details) {
@@ -34,7 +36,7 @@ class _RoomViewState extends ConsumerState<RoomView> {
         builder: (context, _, __) => Listener(
           onPointerSignal: (e) {
             if (e is PointerScrollEvent) {
-              setState(() => cam.dist = (cam.dist + e.scrollDelta.dy * .01).clamp(5.5, 16));
+              setState(() => cam.dist = (cam.dist + e.scrollDelta.dy * .02).clamp(11.0, 32.0));
             }
           },
           child: GestureDetector(
@@ -60,13 +62,13 @@ class _RoomViewState extends ConsumerState<RoomView> {
               setState(() {
                 cam.yaw += g.focalPointDelta.dx * .008;
                 cam.pitch = (cam.pitch + g.focalPointDelta.dy * .006).clamp(.2, 1.4);
-                cam.dist = (startDist / g.scale).clamp(5.5, 16);
+                cam.dist = (startDist / g.scale).clamp(11.0, 32.0);
               });
             },
             child: ClipRect(
               child: CustomPaint(
                 size: size,
-                painter: ScenePainter(buildScene(state.room, cam, size), state.selected),
+                painter: ScenePainter(buildScene(state.room, cam, size, night: widget.night, selected: state.selected)),
               ),
             ),
           ),

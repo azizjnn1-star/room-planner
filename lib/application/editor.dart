@@ -73,6 +73,7 @@ class Editor extends Notifier<EditorState> {
     _commit(state.room.copyWith(items: state.room.items.where((i) => i.id != state.selected).toList()));
   }
 
+  void newRoom(double w, double d) => _commit(Room(width: w, depth: d));
   void rename(String name) => _commit(state.room.copyWith(name: name));
   void finish({int? floor, int? wall}) => _commit(state.room.copyWith(floor: floor, wall: wall));
 
